@@ -28,7 +28,7 @@ on:
 
 jobs:
   Build:
-    runs-on: ubuntu-latest
+    runs-on: runs-on: ubuntu-22.04
 
     steps:
     - name: Checkout Repository
