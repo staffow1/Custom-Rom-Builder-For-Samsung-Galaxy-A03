@@ -7,26 +7,25 @@ on:
   workflow_dispatch:
     inputs:
       GSI:
-        description: 'Link Direto da GSI (.img, .7z, .xz, .gz, .zip)'
+        description: 'Link da GSI (.img, .7z, .xz, .gz, .zip ou Google Drive)'
         required: true
-        default: 'https://github.com'
       NAME:
         description: 'Nome do Arquivo Final (.7z)'
         required: true
         default: 'CustomROM-A035M.7z'
       VERSION:
-        description: 'Versão da Baseband / Firmware (ex: A035MUBS...)'
+        description: 'Versão do Firmware (ex: A035MUBS...)'
         required: true
         default: 'A035M'
       VENDOR:
-        description: 'Link Direto do seu vendor.img (SM-A035M)'
+        description: 'Link do seu vendor.img do SM-A035M (direto ou Google Drive)'
         required: true
       PRODUCT:
-        description: 'Link Direto do seu product.img (opcional - deixe vazio para gerar imagem leve)'
+        description: 'Link do product.img (opcional - deixe vazio)'
         required: false
         default: ''
       SYSTEM_EXT:
-        description: 'Link Direto do seu system_ext.img (opcional - deixe vazio para gerar imagem leve)'
+        description: 'Link do system_ext.img (opcional - deixe vazio)'
         required: false
         default: ''
 
@@ -64,21 +63,16 @@ jobs:
         FILE_TYPE=$(file -b gsi_archive)
 
         if echo "$FILE_TYPE" | grep -qi '7-zip'; then
-          echo "Detected 7z archive. Extracting..."
           7z x gsi_archive -osys/
         elif echo "$FILE_TYPE" | grep -qi 'Zip archive'; then
-          echo "Detected Zip archive. Extracting..."
           unzip gsi_archive -d sys/
         elif echo "$FILE_TYPE" | grep -qi 'gzip'; then
-          echo "Detected Gzip archive. Extracting..."
           mv gsi_archive sys/gsi.img.gz
           cd sys && gunzip gsi.img.gz && cd ..
         elif echo "$FILE_TYPE" | grep -qi 'XZ'; then
-          echo "Detected XZ archive. Extracting..."
           mv gsi_archive sys/gsi.img.xz
           cd sys && unxz gsi.img.xz && cd ..
         else
-          echo "Detected raw image or uncompressed file."
           mv gsi_archive sys/system.img
         fi
 
@@ -89,7 +83,6 @@ jobs:
         fi
 
         if file -b system.img | grep -qi 'Android sparse image'; then
-          echo "Converting sparse system.img to raw..."
           simg2img system.img system_raw.img
           mv system_raw.img system.img
         fi
@@ -100,7 +93,6 @@ jobs:
       run: |
         cd lpbinary/binary
 
-        # 1. Baixa o seu vendor.img do SM-A035M (aceita Google Drive ou link direto)
         VENDOR_URL="${{ github.event.inputs.VENDOR }}"
         if echo "$VENDOR_URL" | grep -qi "https://google.com"; then
           gdown --fuzzy "$VENDOR_URL" -O vendor_dl
@@ -115,7 +107,6 @@ jobs:
           mv vendor_dl vendor.img
         fi
 
-        # 2. Prepara product.img (baixa se você informar link; senão cria vazio de 4MB para caber GSI grande)
         PRODUCT_URL="${{ github.event.inputs.PRODUCT }}"
         if [ -n "$PRODUCT_URL" ]; then
           if echo "$PRODUCT_URL" | grep -qi "https://google.com"; then
@@ -134,7 +125,6 @@ jobs:
           mkfs.ext4 -F -L product product.img
         fi
 
-        # 3. Prepara system_ext.img (baixa se você informar link; senão cria vazio de 4MB)
         SYSEXT_URL="${{ github.event.inputs.SYSTEM_EXT }}"
         if [ -n "$SYSEXT_URL" ]; then
           if echo "$SYSEXT_URL" | grep -qi "https://google.com"; then
