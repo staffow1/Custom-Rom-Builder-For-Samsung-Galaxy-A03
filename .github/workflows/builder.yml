@@ -159,19 +159,21 @@ jobs:
           cd lpbinary/binary
           tar -cvf super.tar super.img
           rm -f super.img
-          7z a "${{ github.event.inputs.NAME }}" super.tar
+          CLEAN_NAME="${{ github.event.inputs.NAME }}"
+          CLEAN_NAME="${CLEAN_NAME%.7z}"
+          7z a -v1900m "${CLEAN_NAME}.7z" super.tar
           rm -f super.tar
 
       - name: Upload to Release
         uses: softprops/action-gh-release@v2
         with:
-          files: lpbinary/binary/${{ github.event.inputs.NAME }}
+          files: lpbinary/binary/*.7z*
           name: ${{ github.event.inputs.NAME }}-${{ github.run_id }}
           tag_name: build-${{ github.run_id }}
           body: |
             Device: Samsung Galaxy A03 (SM-A035M)
             Version: ${{ github.event.inputs.VERSION }}
             Rom Name: ${{ github.event.inputs.NAME }}
-            Flash: Extract the 7z file and flash through ODIN in AP Section.
+            Flash: Download all .7z parts, extract part .001 with 7-Zip, and flash super.tar in ODIN (AP).
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
