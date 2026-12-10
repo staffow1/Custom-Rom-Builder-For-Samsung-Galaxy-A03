@@ -1,30 +1,34 @@
-name: Custom Rom Builder Samsung Galaxy A03
+name: Custom Rom Builder Samsung Galaxy A03 (SM-A035M)
 
 permissions:
   contents: write
 
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
     inputs:
       GSI:
-        description: 'GSI Image Direct Link' # supports .img, .7z, .xz, .gz, .zip
+        description: 'Link Direto da GSI (.img, .7z, .xz, .gz, .zip)'
         required: true
-        default: 'https://github.com/naz664/ArrowOS_gsi/releases/download/v2023.10.28/ArrowOS-13.1-arm64_bgN-slim-Unofficial.img.xz'
+        default: 'https://github.com'
       NAME:
-        description: 'Rom Name'
+        description: 'Nome do Arquivo Final (.7z)'
         required: true
-        default: 'ArrowOS-13.1-arm64_bgN-slim-Unofficial.7z'
+        default: 'CustomROM-A035M.7z'
       VERSION:
-        description: 'Baseband Version' # idk set it as anything ig
+        description: 'Versão da Baseband / Firmware (ex: A035MUBS...)'
         required: true
-        default: 'A035FXXS9CYG1'
+        default: 'A035M'
       VENDOR:
-        description: 'Enter Direct Link Of Your Version Vendor' # should keep this as default since its prob compatible with all phones
+        description: 'Link Direto do seu vendor.img (SM-A035M)'
         required: true
-        default: 'https://sourceforge.net/projects/a03-file/files/A035FXXS9CYG1/vendor.img'
+      PRODUCT:
+        description: 'Link Direto do seu product.img (opcional - deixe vazio para gerar imagem leve)'
+        required: false
+        default: ''
+      SYSTEM_EXT:
+        description: 'Link Direto do seu system_ext.img (opcional - deixe vazio para gerar imagem leve)'
+        required: false
+        default: ''
 
 jobs:
   Build:
@@ -37,22 +41,28 @@ jobs:
     - name: Install Dependencies
       run: |
         sudo apt update
-        sudo apt install -y zip xz-utils unzip p7zip-full p7zip-rar wget android-sdk-libsparse-utils file
+        sudo apt install -y zip xz-utils unzip p7zip-full p7zip-rar wget android-sdk-libsparse-utils file e2fsprogs python3-pip
+        pip3 install gdown
 
     - name: Installing Tools
       run: |
-        git clone https://github.com/Exynos-nigg/lpunpack-lpmake-mirror.git lpbinary
+        git clone https://github.com lpbinary
         cd lpbinary
         bash install.sh
 
-    - name: Downloading Your GSI And Extracting 
+    - name: Downloading Your GSI And Extracting
       run: |
         cd lpbinary/binary
-        wget "${{ github.event.inputs.GSI }}" -O gsi_archive
+        URL="${{ github.event.inputs.GSI }}"
+        if echo "$URL" | grep -qi "https://google.com"; then
+          gdown --fuzzy "$URL" -O gsi_archive
+        else
+          wget "$URL" -O gsi_archive
+        fi
         mkdir -p sys
-        
+
         FILE_TYPE=$(file -b gsi_archive)
-        
+
         if echo "$FILE_TYPE" | grep -qi '7-zip'; then
           echo "Detected 7z archive. Extracting..."
           7z x gsi_archive -osys/
@@ -71,27 +81,87 @@ jobs:
           echo "Detected raw image or uncompressed file."
           mv gsi_archive sys/system.img
         fi
-        
+
         if [ -f sys/system.img ]; then
           mv sys/system.img system.img
         else
           mv sys/*.img system.img
         fi
-        
+
+        if file -b system.img | grep -qi 'Android sparse image'; then
+          echo "Converting sparse system.img to raw..."
+          simg2img system.img system_raw.img
+          mv system_raw.img system.img
+        fi
+
         rm -rf sys gsi_archive
 
-    - name: Preparing Files
+    - name: Preparing Files (SM-A035M)
       run: |
         cd lpbinary/binary
-        wget "${{ github.event.inputs.VENDOR }}" -O vendor.img
-        wget https://sourceforge.net/projects/a03-file/files/A035FXXS9CYG1/product.img -O product.img
-        wget https://sourceforge.net/projects/a03-file/files/A035FXXS9CYG1/system_ext.img -O system_ext.img 
+
+        # 1. Baixa o seu vendor.img do SM-A035M (aceita Google Drive ou link direto)
+        VENDOR_URL="${{ github.event.inputs.VENDOR }}"
+        if echo "$VENDOR_URL" | grep -qi "https://google.com"; then
+          gdown --fuzzy "$VENDOR_URL" -O vendor_dl
+        else
+          wget "$VENDOR_URL" -O vendor_dl
+        fi
+
+        if file -b vendor_dl | grep -qi 'Android sparse image'; then
+          simg2img vendor_dl vendor.img
+          rm -f vendor_dl
+        else
+          mv vendor_dl vendor.img
+        fi
+
+        # 2. Prepara product.img (baixa se você informar link; senão cria vazio de 4MB para caber GSI grande)
+        PRODUCT_URL="${{ github.event.inputs.PRODUCT }}"
+        if [ -n "$PRODUCT_URL" ]; then
+          if echo "$PRODUCT_URL" | grep -qi "https://google.com"; then
+            gdown --fuzzy "$PRODUCT_URL" -O product_dl
+          else
+            wget "$PRODUCT_URL" -O product_dl
+          fi
+          if file -b product_dl | grep -qi 'Android sparse image'; then
+            simg2img product_dl product.img
+            rm -f product_dl
+          else
+            mv product_dl product.img
+          fi
+        else
+          dd if=/dev/zero of=product.img bs=1M count=4
+          mkfs.ext4 -F -L product product.img
+        fi
+
+        # 3. Prepara system_ext.img (baixa se você informar link; senão cria vazio de 4MB)
+        SYSEXT_URL="${{ github.event.inputs.SYSTEM_EXT }}"
+        if [ -n "$SYSEXT_URL" ]; then
+          if echo "$SYSEXT_URL" | grep -qi "https://google.com"; then
+            gdown --fuzzy "$SYSEXT_URL" -O sysext_dl
+          else
+            wget "$SYSEXT_URL" -O sysext_dl
+          fi
+          if file -b sysext_dl | grep -qi 'Android sparse image'; then
+            simg2img sysext_dl system_ext.img
+            rm -f sysext_dl
+          else
+            mv sysext_dl system_ext.img
+          fi
+        else
+          dd if=/dev/zero of=system_ext.img bs=1M count=4
+          mkfs.ext4 -F -L system_ext system_ext.img
+        fi
 
     - name: Packing
       run: |
         cd lpbinary/binary
-        ./lpmake --metadata-size 65536 --super-name super --metadata-slots 3 --device super:6763315200 --group main:6761218048 --partition system:readonly:$(ls -nl system.img | awk '{print $5}'):main --image system=system.img --partition vendor:readonly:$(ls -nl vendor.img | awk '{print $5}'):main --image vendor=vendor.img --partition product:readonly:$(ls -nl product.img | awk '{print $5}'):main --image product=product.img --partition system_ext:readonly:$(ls -nl system_ext.img | awk '{print $5}'):main --image system_ext=system_ext.img --sparse --output super.img
-        # Remove individual raw images immediately after creating super.img to save disk space
+        ./lpmake --metadata-size 65536 --super-name super --metadata-slots 3 --device super:6763315200 --group main:6761218048 \
+          --partition system:readonly:$(ls -nl system.img | awk '{print $5}'):main --image system=system.img \
+          --partition vendor:readonly:$(ls -nl vendor.img | awk '{print $5}'):main --image vendor=vendor.img \
+          --partition product:readonly:$(ls -nl product.img | awk '{print $5}'):main --image product=product.img \
+          --partition system_ext:readonly:$(ls -nl system_ext.img | awk '{print $5}'):main --image system_ext=system_ext.img \
+          --sparse --output super.img
         rm -f system.img vendor.img product.img system_ext.img
 
     - name: Creating tar and compressing to 7z
@@ -109,7 +179,7 @@ jobs:
         name: ${{ github.event.inputs.NAME }}-${{ github.run_id }}
         tag_name: build-${{ github.run_id }}
         body: |
-          Device: Samsung Galaxy A03
+          Device: Samsung Galaxy A03 (SM-A035M)
           Version: ${{ github.event.inputs.VERSION }}
           Rom Name: ${{ github.event.inputs.NAME }}
           Flash: Extract the 7z file and flash through ODIN in AP Section.
